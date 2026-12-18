@@ -50,7 +50,7 @@ if(bets.get(r)?.has(me)||ledger.bets[String(r)])return notice("このラウン�
 let before=balance();if(before===null||sum>before)return notice("残高が不足しています。",true);
 let item={bets:{...draft},status:"debit",after:before-sum};ledger.bets[String(r)]=item;save();if(!setBalance(item.after)){delete ledger.bets[String(r)];save();return notice("残高を更新できませんでした。",true)}
 try{let ev=await publish("bet",{round:r,player:me,bets:item.bets});ingest(ev);if(!bets.get(r)?.has(me))throw Error("受付時間外");item.status="published";item.id=ev.id;save();draft={dragon:0,tie:0,tiger:0};notice("ベット受付完了。全員共通テーブルに反映しました。",false);drawUI(true)}
-catch(e){let n=balance();if(n===item.after)setBalance(before);delete ledger.bets[String(r)];save();notice("同期できなかったため、ベットを取り消しました。",true)}
+catch(e){if(bets.get(r)?.has(me)){item.status="published";save();notice("リレーへの受付は確認できました。",false);return}let n=balance();if(n===item.after)setBalance(before);delete ledger.bets[String(r)];save();notice("同期できなかったため、ベットを取り消しました。",true)}
 }
 function makeUI(){
 if(ui)return ui;ui=document.createElement("section");ui.id="mnGlobalDtPage";
