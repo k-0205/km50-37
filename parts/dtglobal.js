@@ -63,7 +63,7 @@ ui.querySelectorAll("[data-chip]").forEach(b=>b.addEventListener("click",()=>{dr
 ui.querySelector("#mnGdtAmount").addEventListener("input",e=>{draft[side]=Math.max(0,Math.floor(Number(e.target.value)||0));drawUI(true)});
 ui.querySelector("#mnGdtClear").addEventListener("click",()=>{draft={dragon:0,tie:0,tiger:0};drawUI(true)});
 ui.querySelector("#mnGdtSubmit").addEventListener("click",place);return ui}
-function open(){let p=makeUI();p.classList.add("open");document.body.dataset.screen="dragontiger";document.getElementById("homeOverlay")?.classList.remove("open");drawUI(true);connect()}
+function open(){let p=makeUI();p.classList.add("open");document.body.dataset.screen="dragontiger";document.getElementById("homeOverlay")?.classList.remove("open");drawUI(true);getPlayer().then(id=>{ledger.player=id;save();drawUI(true)});connect()}
 function close(){ui?.classList.remove("open");document.body.dataset.screen="home";document.getElementById("homeOverlay")?.classList.add("open")}
 function drawUI(force){
 if(!ui?.classList.contains("open"))return;let now=Date.now(),r=round(now),ph=phase(now),res=result(r),tot=total(r),me=ledger.player,mine=me&&bets.get(r)?.get(me),el=id=>ui.querySelector("#"+id);
