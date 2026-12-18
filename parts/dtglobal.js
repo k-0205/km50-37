@@ -2,7 +2,7 @@
 (()=>{"use strict";
 if(window.__mnGlobalDTInstalled)return;window.__mnGlobalDTInstalled=true;
 const TAG="maison-noire-dt-global-v1",KIND=21001,PERIOD=12000,BET=7000,STORE="maisonNoire.dtGlobal.v1";
-let ws=null,sub="",sk=0n,pub="",online=false,opening=false,retry=1000,retryTimer=null,ui=null,side="dragon",draft={dragon:0,tie:0,tiger:0},note="";
+let ws=null,sub="",sk=0n,pub="",online=false,synced=false,opening=false,retry=1000,retryTimer=null,ui=null,side="dragon",draft={dragon:0,tie:0,tiger:0},note="";
 const bets=new Map(),results=new Map(),seen=new Set(),acks=new Map(),made=new Set(),making=new Set(),firstSeen=new Map(),lastTry=new Map();
 let ledger={player:null,bets:{},settled:{}};
 try{ledger=Object.assign(ledger,JSON.parse(localStorage.getItem(STORE)||"{}")||{})}catch(e){}
@@ -35,7 +35,7 @@ function result(r){let a=results.get(r)||[];a.sort((x,y)=>x.at-y.at||(x.id<y.id?
 function total(r){let x={dragon:0,tie:0,tiger:0,players:0};(bets.get(r)||new Map()).forEach(v=>{x.players++;for(let k of ["dragon","tie","tiger"])x[k]+=v.bets[k]});return x}
 const rank=n=>({1:"A",11:"J",12:"Q",13:"K"})[n]||String(n),suit=n=>["♠","♥","♦","♣"][n],winner=c=>c[0].rank===c[1].rank?"tie":c[0].rank>c[1].rank?"dragon":"tiger";
 function cards(){let a=[];for(let s=0;s<4;s++)for(let r=1;r<=13;r++)a.push({rank:r,suit:s});for(let i=51;i>0;i--){let n=new Uint32Array(1);crypto.getRandomValues(n);let j=n[0]%(i+1);[a[i],a[j]]=[a[j],a[i]]}return[a[0],a[1]]}
-async function ensureResult(r){if(result(r)||making.has(r)||made.has(r)||!online||Date.now()-(lastTry.get(r)||0)<2500)return;lastTry.set(r,Date.now());making.add(r);try{let ev=await publish("result",{round:r,cards:cards(),nonce:hex(crypto.getRandomValues(new Uint8Array(12)))});made.add(r);ingest(ev)}catch(e){}finally{making.delete(r)}}
+async function ensureResult(r){if(result(r)||making.has(r)||made.has(r)||!synced||Date.now()-(lastTry.get(r)||0)<2500)return;lastTry.set(r,Date.now());making.add(r);try{let ev=await publish("result",{round:r,cards:cards(),nonce:hex(crypto.getRandomValues(new Uint8Array(12)))});made.add(r);ingest(ev)}catch(e){}finally{making.delete(r)}}
 function balance(){try{let n=Number(window.__mn1625Data.wallet.get().balance);if(Number.isFinite(n))return n}catch(e){}try{return Number(window.__roulette.state().balance)}catch(e){return null}}
 function setBalance(n){try{if(window.__mn1625Data?.wallet?.set)window.__mn1625Data.wallet.set(Math.max(0,Math.floor(n)),null);window.__roulette?.setBalance?.(Math.max(0,Math.floor(n)));return true}catch(e){return false}}
 function payout(b,w){return w==="dragon"?2*b.dragon:w==="tiger"?2*b.tiger:9*b.tie+Math.floor(b.dragon/2)+Math.floor(b.tiger/2)}
@@ -44,7 +44,7 @@ async function getPlayer(){let id=userId();return id?hex(await hash(new TextEnco
 function notice(t,err){note=t;let e=document.getElementById("mnGdtNote");if(e){e.textContent=t;e.classList.toggle("err",!!err)}}
 async function place(){
 let r=round(Date.now()),me=ledger.player,sum=draft.dragon+draft.tie+draft.tiger;
-if(!online)return notice("nos.lolと同期できていません。",true);if(phase(Date.now())!=="bet")return notice("このラウンドの受付は終了しました。",true);
+if(!synced)return notice("nos.lolとの同期が完了していません。",true);if(phase(Date.now())!=="bet")return notice("このラウンドの受付は終了しました。",true);
 if(!me)return notice("ログインが必要です。",true);if(!goodBets(draft))return notice("100 CR単位で入力してください。",true);
 if(bets.get(r)?.has(me)||ledger.bets[String(r)])return notice("このラウンドはベット済みです。",true);
 let before=balance();if(before===null||sum>before)return notice("残高が不足しています。",true);
@@ -67,24 +67,24 @@ function open(){let p=makeUI();p.classList.add("open");document.body.dataset.scr
 function close(){ui?.classList.remove("open");document.body.dataset.screen="home";document.getElementById("homeOverlay")?.classList.add("open")}
 function drawUI(force){
 if(!ui?.classList.contains("open"))return;let now=Date.now(),r=round(now),ph=phase(now),res=result(r),tot=total(r),me=ledger.player,mine=me&&bets.get(r)?.get(me),el=id=>ui.querySelector("#"+id);
-el("mnGdtConn").textContent=online?"nos.lol 同期中":"nos.lol 再接続中";el("mnGdtRound").textContent="ROUND "+String(r).slice(-8);el("mnGdtPhase").textContent=ph==="bet"?"BETTING":ph==="draw"?"DEALING":"RESULT";el("mnGdtCount").textContent=String(Math.max(0,Math.ceil(((ph==="bet"?BET:ph==="draw"?BET+1500:PERIOD)-now%PERIOD)/1000))).padStart(2,"0")+"s";el("mnGdtBal").textContent=(balance()??0).toLocaleString("ja-JP")+" CR";
+el("mnGdtConn").textContent=synced?"nos.lol 同期中":online?"履歴を同期中":"nos.lol 再接続中";el("mnGdtRound").textContent="ROUND "+String(r).slice(-8);el("mnGdtPhase").textContent=ph==="bet"?"BETTING":ph==="draw"?"DEALING":"RESULT";el("mnGdtCount").textContent=String(Math.max(0,Math.ceil(((ph==="bet"?BET:ph==="draw"?BET+1500:PERIOD)-now%PERIOD)/1000))).padStart(2,"0")+"s";el("mnGdtBal").textContent=(balance()??0).toLocaleString("ja-JP")+" CR";
 if(res){let w=winner(res.cards),c=res.cards;el("mnGdtDragon").className="card face"+([1,2].includes(c[0].suit)?" red":"")+(w==="dragon"?" win":"");el("mnGdtDragon").innerHTML=rank(c[0].rank)+"<small>"+suit(c[0].suit)+"</small>";el("mnGdtTiger").className="card face"+([1,2].includes(c[1].suit)?" red":"")+(w==="tiger"?" win":"");el("mnGdtTiger").innerHTML=rank(c[1].rank)+"<small>"+suit(c[1].suit)+"</small>";el("mnGdtResult").textContent=w==="tie"?"TIE · 同ランク":w==="dragon"?"DRAGON WIN":"TIGER WIN"}
 else{el("mnGdtDragon").className="card";el("mnGdtDragon").textContent=ph==="bet"?"BET":"配布中";el("mnGdtTiger").className="card";el("mnGdtTiger").textContent=ph==="bet"?"BET":"配布中";el("mnGdtResult").textContent=ph==="bet"?"ベット受付中 · 全員共通ラウンド":"カードを確定しています…"}
 el("mnGdtD").textContent=tot.dragon.toLocaleString("ja-JP")+" CR";el("mnGdtT").textContent=tot.tie.toLocaleString("ja-JP")+" CR";el("mnGdtI").textContent=tot.tiger.toLocaleString("ja-JP")+" CR";el("mnGdtPlayers").textContent="参加 "+tot.players+"人";
-ui.querySelectorAll("[data-side]").forEach(b=>{b.classList.toggle("active",b.dataset.side===side);b.disabled=ph!=="bet"||!!mine||!online});
+ui.querySelectorAll("[data-side]").forEach(b=>{b.classList.toggle("active",b.dataset.side===side);b.disabled=ph!=="bet"||!!mine||!synced});
 el("mnGdtDraftD").textContent=draft.dragon.toLocaleString("ja-JP")+" CR";el("mnGdtDraftT").textContent=draft.tie.toLocaleString("ja-JP")+" CR";el("mnGdtDraftI").textContent=draft.tiger.toLocaleString("ja-JP")+" CR";if(document.activeElement!==el("mnGdtAmount"))el("mnGdtAmount").value=draft[side]||"";
-el("mnGdtSubmit").disabled=ph!=="bet"||!!mine||!online||!me||draft.dragon+draft.tie+draft.tiger<=0;
+el("mnGdtSubmit").disabled=ph!=="bet"||!!mine||!synced||!me||draft.dragon+draft.tie+draft.tiger<=0;
 if(mine)notice("このラウンドはベット受付済みです。",false);else if(!me)notice("ログインしてからベットできます。",true);else if(!online)notice("nos.lolに接続するまでベットできません。",true);else if(!note||force)notice(ph==="bet"?"受付中。締切後に全員共通のカードが配られます。":"受付終了。次のラウンドを待ってください。",false);
 let h=[];for(let n=r;n>=Math.max(0,r-14);n--){let x=result(n);if(x)h.push({r:n,c:x.cards,w:winner(x.cards)})}
 el("mnGdtHistory").innerHTML=h.length?h.map(x=>'<div class="histRow"><span>#'+String(x.r).slice(-8)+'　'+rank(x.c[0].rank)+suit(x.c[0].suit)+' vs '+rank(x.c[1].rank)+suit(x.c[1].suit)+'</span><b>'+x.w.toUpperCase()+'</b></div>').join(""):"まだ結果がありません";
 }
 function connect(){if(opening||ws&&[0,1].includes(ws.readyState))return;opening=true;let s;try{s=new WebSocket("wss://nos.lol")}catch(e){opening=false;if(!retryTimer)retryTimer=setTimeout(()=>{retryTimer=null;connect()},retry);retry=Math.min(30000,retry*2);return}ws=s;
-s.onopen=()=>{opening=false;online=true;retry=1000;sub="mn-dt-"+hex(crypto.getRandomValues(new Uint8Array(8)));s.send(JSON.stringify(["REQ",sub,{kinds:[KIND],"#t":[TAG],since:Math.floor(Date.now()/1000)-7200,limit:5000}]));if(ui?.classList.contains("open"))drawUI(true)};
-s.onmessage=e=>{let m;try{m=JSON.parse(e.data)}catch(x){return}if(!Array.isArray(m))return;if(m[0]==="EVENT"&&m[1]===sub)ingest(m[2]);else if(m[0]==="EOSE"&&m[1]===sub){online=true;settle();if(ui?.classList.contains("open"))drawUI(true)}else if(m[0]==="OK"){let p=acks.get(m[1]);if(p){clearTimeout(p.timer);acks.delete(m[1]);m[2]?p.ok(true):p.no(Error(String(m[3]||"relay rejected")))}}else if(m[0]==="NOTICE"&&ui?.classList.contains("open"))notice(String(m[1]).slice(0,150),true)};
-s.onerror=()=>{online=false;if(ui?.classList.contains("open"))drawUI(true)};
-s.onclose=()=>{opening=false;online=false;acks.forEach(p=>{clearTimeout(p.timer);p.no(Error("relay closed"))});acks.clear();if(ui?.classList.contains("open"))drawUI(true);if(!retryTimer)retryTimer=setTimeout(()=>{retryTimer=null;connect()},retry);retry=Math.min(30000,retry*2)}
+s.onopen=()=>{opening=false;online=true;synced=false;retry=1000;sub="mn-dt-"+hex(crypto.getRandomValues(new Uint8Array(8)));s.send(JSON.stringify(["REQ",sub,{kinds:[KIND],"#t":[TAG],since:Math.floor(Date.now()/1000)-7200,limit:5000}]));if(ui?.classList.contains("open"))drawUI(true)};
+s.onmessage=e=>{let m;try{m=JSON.parse(e.data)}catch(x){return}if(!Array.isArray(m))return;if(m[0]==="EVENT"&&m[1]===sub)ingest(m[2]);else if(m[0]==="EOSE"&&m[1]===sub){online=true;synced=true;settle();if(ui?.classList.contains("open"))drawUI(true)}else if(m[0]==="OK"){let p=acks.get(m[1]);if(p){clearTimeout(p.timer);acks.delete(m[1]);m[2]?p.ok(true):p.no(Error(String(m[3]||"relay rejected")))}}else if(m[0]==="NOTICE"&&ui?.classList.contains("open"))notice(String(m[1]).slice(0,150),true)};
+s.onerror=()=>{online=false;synced=false;if(ui?.classList.contains("open"))drawUI(true)};
+s.onclose=()=>{opening=false;online=false;synced=false;acks.forEach(p=>{clearTimeout(p.timer);p.no(Error("relay closed"))});acks.clear();if(ui?.classList.contains("open"))drawUI(true);if(!retryTimer)retryTimer=setTimeout(()=>{retryTimer=null;connect()},retry);retry=Math.min(30000,retry*2)}
 }
-function tick(){if(!online)return;let now=Date.now(),r=round(now),ph=phase(now);if(ph!=="bet")ensureResult(r);bets.forEach((m,id)=>{if(id<r&&!result(id)&&m.size)ensureResult(id)});settle();if(ui?.classList.contains("open"))drawUI(false)}
+function tick(){if(!synced)return;let now=Date.now(),r=round(now),ph=phase(now);if(ph!=="bet")ensureResult(r);bets.forEach((m,id)=>{if(id<r&&!result(id)&&m.size)ensureResult(id)});settle();if(ui?.classList.contains("open"))drawUI(false)}
 async function init(){try{let id=userId();ledger.player=id?hex(await hash(new TextEncoder().encode("mn-dt-player-v1:"+id))):null;save()}catch(e){}connect()}
 document.addEventListener("click",e=>{let t=e.target?.closest?.('#gameGrid .gameTile[data-game="dragontiger"]');if(!t)return;e.preventDefault();e.stopPropagation();e.stopImmediatePropagation();open()},true);
 window.__mnDtEngineOpen=true;window.__mn1629DTPageApi={open,state:()=>({connected:online,round:round(Date.now()),phase:phase(Date.now()),totals:total(round(Date.now())),result:result(round(Date.now()))})};
